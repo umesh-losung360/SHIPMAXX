@@ -137,59 +137,120 @@ export class OrdersPage {
 		await expect(orderNumberText, `Expected the newly created order ${orderNumber} to be visible.`)
 			.toBeVisible({ timeout: 30000 });
 
-		const orderCard = orderNumberText.locator('xpath=ancestor::*[.//button[normalize-space(.)="Ship"]][1]');
+		const orderCard = orderNumberText.locator('xpath=ancestor::*[.//button[normalize-space(.)="View Order"]][1]');
 		const openShipmentButton = orderCard.getByRole('button', { name: /^Ship$/i });
 		await openShipmentButton.waitFor({ state: 'visible', timeout: 15000 });
 		await openShipmentButton.click();
 
 		await expect(this.page.getByRole('heading', { name: /^Order Details$/i })).toBeVisible({ timeout: 15000 });
 
-		await this.page.locator('.flex.flex-col.items-center.justify-center.py-12').waitFor({ state: 'hidden', timeout: 30000 }).catch(() => {});
+		await this.page.locator('.flex.flex-col.items-center.justify-center.py-12')
+			.waitFor({ state: 'hidden', timeout: 30000 })
+			.catch(() => {});
 
-		const confirmShipmentButton = this.page.getByRole('button', { name: /^SHIP\s*(>>)?$/i }).last();
-		await confirmShipmentButton.waitFor({ state: 'visible', timeout: 15000 });
-		await confirmShipmentButton.click();
-		await expect.poll(async () => {
-			return await this.page.getByText(/^Packed|^Manifested|^Dispatched/i).first().isVisible().catch(() => false)
-				|| await this.page.getByText(/AWB|Tracking/i).first().isVisible().catch(() => false);
-		}, { timeout: 30000 }).toBeTruthy();
+		const drawer = this.page.locator('.fixed.right-0').first();
+		const courierShipButtons = drawer.getByRole('button', { name: /^SHIP\s*(>>)?$/i });
+		await expect(courierShipButtons.first()).toBeVisible({ timeout: 15000 });
+		const courierCount = await courierShipButtons.count();
+		const failedCouriers: string[] = [];
+
+		for (let index = 0; index < courierCount; index++) {
+			const shipButton = courierShipButtons.nth(index);
+			const courierOption = shipButton.locator('xpath=ancestor::div[.//button[normalize-space(.)="SHIP"]][1]');
+			const courierName = (await courierOption.innerText()).replace(/\s+/g, ' ').trim();
+
+			await shipButton.scrollIntoViewIfNeeded();
+			await shipButton.click();
+
+			let attemptResult: 'shipped' | 'failed' | 'pending' = 'pending';
+			let errorMessage = '';
+			for (let poll = 0; poll < 30; poll++) {
+				const rowText = await orderCard.innerText().catch(() => '');
+				const hasShipmentStatus = /Order Status\s+(?:Packed|Manifested|Dispatch(?:ed)?|Shipped|In Transit)\b/i.test(rowText);
+				const hasAwb = /Tracking \(AWB\)\s+(?!NA\b)[A-Z0-9-]+/i.test(rowText);
+
+				if (hasShipmentStatus || hasAwb) {
+					attemptResult = 'shipped';
+					break;
+				}
+
+				const errorToast = this.page
+					.locator('[role="alert"], [role="status"], [data-sonner-toast]')
+					.filter({ hasText: /unauthorized|failed|error|unable|not available|try again|suspicious/i })
+					.last();
+				if (await errorToast.isVisible().catch(() => false)) {
+					attemptResult = 'failed';
+					errorMessage = (await errorToast.innerText()).replace(/\s+/g, ' ').trim();
+					const closeToast = errorToast.getByRole('button', { name: /close/i });
+					if (await closeToast.isVisible().catch(() => false)) {
+						await closeToast.click();
+					}
+					break;
+				}
+
+				await this.page.waitForTimeout(500);
+			}
+
+			if (attemptResult === 'shipped') {
+				return;
+			}
+
+			if (attemptResult === 'failed') {
+				failedCouriers.push(`${courierName}: ${errorMessage}`);
+				continue;
+			}
+
+			throw new Error(
+				`Shipment attempt with courier "${courierName}" did not show a success status or an explicit failure. ` +
+				`Stopped to avoid creating a duplicate shipment for order ${orderNumber}.`,
+			);
+		}
+
+		throw new Error(
+			`Could not ship order ${orderNumber}; all ${courierCount} courier options failed. ` +
+			failedCouriers.join(' | '),
+		);
 	}
 
-	async cancelOrder(orderNumber: string) {
+	async cancelShipment(orderNumber: string) {
+		const drawer = this.page.locator('.fixed.right-0').first();
+		if (await drawer.isVisible()) {
+			await drawer.getByRole('button').first().click();
+			await expect(drawer).toBeHidden({ timeout: 10000 });
+		}
+
+		const packedTab = this.page.getByRole('tab', { name: /^Packed(?:\s+\d+)?$/i });
+		await packedTab.click();
+
 		const orderNumberText = this.page.getByText(orderNumber, { exact: true }).first();
-		await expect(orderNumberText, `Expected the shipped order ${orderNumber} to be visible before cancellation.`)
+		await expect(orderNumberText, `Expected shipped order ${orderNumber} in the Packed tab.`)
 			.toBeVisible({ timeout: 30000 });
 
 		const orderRow = orderNumberText.locator('xpath=ancestor::*[.//button[normalize-space(.)="View Order"]][1]');
 		await orderRow.waitFor({ state: 'visible', timeout: 15000 });
 
-		const drawer = this.page.locator('.fixed.right-0').first();
-		if (await drawer.isVisible().catch(() => false)) {
-			const closeButton = drawer.getByRole('button').first();
-			await closeButton.click({ force: true });
-			await drawer.waitFor({ state: 'hidden', timeout: 10000 }).catch(() => {});
+		const orderActionsButton = orderNumberText.locator('xpath=..').getByRole('button');
+		await orderActionsButton.click();
+
+		const viewOrderMenuItem = this.page.getByRole('menuitem', { name: /View Order/i });
+		await viewOrderMenuItem.waitFor({ state: 'visible', timeout: 10000 });
+		await viewOrderMenuItem.click();
+
+		const cancelShipmentButton = this.page.getByRole('button', { name: /^Cancel Shipment$/i });
+		await cancelShipmentButton.waitFor({ state: 'visible', timeout: 15000 });
+		await cancelShipmentButton.scrollIntoViewIfNeeded();
+		await cancelShipmentButton.click();
+
+		const confirmation = this.page.getByRole('dialog');
+		if (await confirmation.isVisible()) {
+			const confirmCancellation = confirmation.getByRole('button', {
+				name: /^(Confirm|Yes|Cancel Shipment)$/i,
+			});
+			await confirmCancellation.click();
 		}
 
-		const checkbox = orderRow.getByRole('checkbox').first();
-		await checkbox.waitFor({ state: 'visible', timeout: 15000 });
-		await checkbox.check({ force: true });
-
-		const bulkActionButton = this.page.getByRole('button', { name: /Select Bulk Action/i }).first();
-		await bulkActionButton.waitFor({ state: 'visible', timeout: 15000 });
-		await bulkActionButton.click({ force: true });
-
-		const cancelButton = this.page.getByRole('button', { name: /^Cancel$/i }).first();
-		await cancelButton.waitFor({ state: 'visible', timeout: 15000 });
-		await cancelButton.click({ force: true });
-
-		await expect.poll(async () => {
-			const rowText = await orderRow.innerText().catch(() => '');
-			const cancellationVisible = await this.page.getByText(/cancelled|canceled/i).first().isVisible().catch(() => false);
-			return /cancelled|canceled/i.test(rowText) || cancellationVisible;
-		}, {
-			timeout: 30000,
-			message: `Expected order ${orderNumber} to be cancelled after the bulk cancellation action.`,
-		}).toBeTruthy();
+		await expect(this.page.getByText(/shipment cancelled|shipment canceled/i).first())
+			.toBeVisible({ timeout: 30000 });
 	}
 
 	async waitForLoad() {

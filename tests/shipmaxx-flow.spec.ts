@@ -3,7 +3,7 @@ import { ORDER_DATA, PRODUCT_DATA } from '../fixtures/testdata';
 import { OrdersPage, OrderDetails } from '../pages/OrdersPage';
 import { ProductDetails, ProductPage } from '../pages/ProductPage';
 
-test('add product, create a COD order with it, and ship that order', async ({ page }) => {
+test('add product, create a prepaid order, ship it, and cancel the shipment', async ({ page }) => {
   await page.goto('/', {
     waitUntil: 'domcontentloaded',
   });
@@ -16,7 +16,7 @@ test('add product, create a COD order with it, and ship that order', async ({ pa
     sku: product.sku,
     productName: product.productName,
     unitPrice: product.unitPrice,
-    paymentMethod: 'COD',
+    paymentMethod: 'Prepaid',
     orderNumber: `PW-ORDER-${Date.now()}`,
   };
 
@@ -27,5 +27,5 @@ test('add product, create a COD order with it, and ship that order', async ({ pa
   await ordersPage.open();
   await ordersPage.createOrder(order);
   await ordersPage.createShipment(order.orderNumber);
-  await ordersPage.cancelOrder(order.orderNumber);
+  await ordersPage.cancelShipment(order.orderNumber);
 });
