@@ -113,22 +113,20 @@ export class OrdersPage {
 		await this.orderNumberInput.fill(details.orderNumber);
 
 		await this.createOrderButton.click();
-		await expect.poll(async () => {
-			const urlOk = /manage-orders|orders\/create/i.test(this.page.url());
-			const ordersTableVisible = await this.page.getByText(/Order Number|Showing .* of .* orders/i).first().isVisible().catch(() => false);
-			const formHidden = await this.createOrderHeading.isVisible().catch(() => false) === false;
-			return urlOk || ordersTableVisible || formHidden;
-		}, {
-			timeout: 30000,
-			message: 'Expected the order flow to leave the create form or show the orders workspace.',
-		}).toBeTruthy();
+		const orderNumberText = this.page.getByText(details.orderNumber, { exact: true }).first();
+		await expect(orderNumberText, `Expected created order ${details.orderNumber} to appear in the orders list.`)
+			.toBeVisible({ timeout: 30000 });
+
+		const orderCard = orderNumberText.locator('xpath=ancestor::*[.//button[normalize-space(.)="View Order"]][1]');
+		await expect(orderCard.getByText(new RegExp(`^${details.paymentMethod ?? 'COD'}$`, 'i')))
+			.toBeVisible();
 	}
 
 	async selectPaymentMethod(paymentMethod: 'COD' | 'Prepaid') {
-		const paymentOption = this.page.locator('p').filter({ hasText: new RegExp(`^${paymentMethod}$`, 'i') }).last();
+		const paymentOption = this.page.getByText(paymentMethod, { exact: true }).last();
 
 		await paymentOption.waitFor({ state: 'visible', timeout: 15000 });
-		await paymentOption.click({ force: true });
+		await paymentOption.click();
 		await expect(this.page.getByText('Please select a payment method', { exact: true })).toBeHidden({ timeout: 5000 });
 	}
 
@@ -145,8 +143,7 @@ export class OrdersPage {
 		await expect(this.page.getByRole('heading', { name: /^Order Details$/i })).toBeVisible({ timeout: 15000 });
 
 		await this.page.locator('.flex.flex-col.items-center.justify-center.py-12')
-			.waitFor({ state: 'hidden', timeout: 30000 })
-			.catch(() => {});
+			.waitFor({ state: 'hidden', timeout: 30000 });
 
 		const drawer = this.page.locator('.fixed.right-0').first();
 		const courierShipButtons = drawer.getByRole('button', { name: /^SHIP\s*(>>)?$/i });
@@ -165,7 +162,9 @@ export class OrdersPage {
 			let attemptResult: 'shipped' | 'failed' | 'pending' = 'pending';
 			let errorMessage = '';
 			for (let poll = 0; poll < 30; poll++) {
-				const rowText = await orderCard.innerText().catch(() => '');
+				const rowText = await orderCard.isVisible()
+					? await orderCard.innerText({ timeout: 1000 })
+					: '';
 				const hasShipmentStatus = /Order Status\s+(?:Packed|Manifested|Dispatch(?:ed)?|Shipped|In Transit)\b/i.test(rowText);
 				const hasAwb = /Tracking \(AWB\)\s+(?!NA\b)[A-Z0-9-]+/i.test(rowText);
 
