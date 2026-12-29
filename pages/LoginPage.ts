@@ -45,6 +45,16 @@ export class LoginPage {
     await expect(this.phoneOrEmailInput).toHaveValue(TEST_CREDENTIALS.phoneNumber);
     await expect(this.getOtpButton).toBeEnabled({ timeout: 5000 });
     await this.getOtpButton.click();
+
+    // The server limits how often one phone number can request an OTP; wait and ask again when it refuses.
+    const otpFailed = this.page.getByText(/Failed to send .*OTP/i).first();
+    await expect(async () => {
+      await expect(this.otpInput.or(otpFailed).first()).toBeVisible({ timeout: 15000 });
+      if (!(await this.otpInput.isVisible())) {
+        await this.getOtpButton.click({ timeout: 5000 });
+        await expect(this.otpInput).toBeVisible({ timeout: 5000 });
+      }
+    }).toPass({ timeout: 75000, intervals: [10000] });
   }
 
   async hasPasswordLoginForm() {
@@ -134,9 +144,8 @@ export class LoginPage {
     await this.continueWithGoogleButton.click();
   }
 
-  async enterOTP() {
+  async enterOTP(otp: string = TEST_CREDENTIALS.otp) {
     await this.otpInput.waitFor({ state: 'visible', timeout: 15000 });
-    const otp = TEST_CREDENTIALS.otp;
     const otpFields = this.page.locator('input[name^="otp-"][maxlength="1"]:visible');
 
     if (await otpFields.count() >= otp.length) {
@@ -159,6 +168,21 @@ export class LoginPage {
         throw error;
       }
     }
+  }
+
+  async expectInvalidOtpError() {
+    await expect(this.page.getByText('Invalid or expired OTP', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(this.page).toHaveURL(/\/login/i);
+  }
+
+  async expectLoginPage() {
+    await expect(this.page).toHaveURL(/\/login/i, { timeout: 30000 });
+    await expect(this.phoneOrEmailInput).toBeVisible({ timeout: 30000 });
+  }
+
+  async logout() {
+    await this.page.getByRole('banner').getByRole('button', { name: 'AY', exact: true }).click();
+    await this.page.getByRole('menuitem', { name: 'Log out' }).click();
   }
 
   async expectTermsVisible() {

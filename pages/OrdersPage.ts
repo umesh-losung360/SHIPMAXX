@@ -88,9 +88,7 @@ export class OrdersPage {
 		await expect(this.createOrderHeading).toBeVisible({ timeout: 30000 });
 	}
 
-	async createOrder(details: OrderDetails) {
-		await this.openCreateOrder();
-
+	async fillOrderForm(details: OrderDetails, options: { selectPayment?: boolean } = {}) {
 		await this.mobileInputs.first().fill(details.customerMobile);
 		await this.fullNameInputs.first().fill(details.customerName);
 		await this.addressInputs.first().fill(details.address);
@@ -100,7 +98,9 @@ export class OrdersPage {
 		if (details.email) {
 			await this.emailInputs.first().fill(details.email);
 		}
-		await this.selectPaymentMethod(details.paymentMethod ?? 'COD');
+		if (options.selectPayment ?? true) {
+			await this.selectPaymentMethod(details.paymentMethod ?? 'COD');
+		}
 		await this.billingSameAsDeliveryCheckbox.check();
 
 		await this.skuInput.fill(details.sku);
@@ -115,6 +115,11 @@ export class OrdersPage {
 		await this.packageDimensionInputs.nth(1).fill(details.breadth);
 		await this.packageDimensionInputs.nth(2).fill(details.height);
 		await this.orderNumberInput.fill(details.orderNumber);
+	}
+
+	async createOrder(details: OrderDetails) {
+		await this.openCreateOrder();
+		await this.fillOrderForm(details);
 
 		await this.createOrderButton.click();
 
@@ -284,6 +289,50 @@ export class OrdersPage {
 
 	async waitForLoad() {
 		await expect(this.ordersHeading).toBeVisible({ timeout: 30000 });
+	}
+
+	async submitOrderForm() {
+		await this.createOrderButton.click();
+	}
+
+	async expectOrderFormErrors(messages: string[]) {
+		for (const message of messages) {
+			await expect(this.page.getByText(message, { exact: true }).first()).toBeVisible({ timeout: 15000 });
+		}
+		await expect(this.page).toHaveURL(/\/orders\/create/i);
+	}
+
+	async expectDuplicateOrderRejected() {
+		await expect(this.page.getByText(/already exists|duplicate/i).first()).toBeVisible({ timeout: 15000 });
+		await expect(this.page).toHaveURL(/\/orders\/create/i);
+	}
+
+	async searchOrder(orderNumber: string) {
+		const header = this.page.getByRole('banner');
+		await header.getByRole('textbox').fill(orderNumber);
+		await header.getByRole('button', { name: 'Search', exact: true }).click();
+		await expect(this.page).toHaveURL(new RegExp(`[?&]q=${orderNumber}`), { timeout: 15000 });
+	}
+
+	async expectOnlyOrderListed(orderNumber: string) {
+		await expect(this.page.getByText(orderNumber, { exact: true }).first()).toBeVisible({ timeout: 30000 });
+		await expect(this.page.getByRole('button', { name: 'View Order', exact: true })).toHaveCount(1);
+	}
+
+	async expectOrderDetails(details: OrderDetails) {
+		const orderCard = this.page.getByText(details.orderNumber, { exact: true }).first()
+			.locator('xpath=ancestor::*[.//button[normalize-space(.)="View Order"]][1]');
+		await orderCard.getByRole('button', { name: 'View Order', exact: true }).click();
+
+		const drawer = this.page.locator('.fixed.right-0').filter({ hasText: 'View Details' });
+		await expect(drawer.getByText(new RegExp(`${details.customerName}.*${details.customerMobile}.*${details.pincode}`)))
+			.toBeVisible({ timeout: 15000 });
+		await expect(drawer.getByText(details.productName, { exact: true })).toBeVisible();
+
+		const subtotal = Number(details.unitPrice) * Number(details.quantity) - Number(details.discount ?? '0');
+		const total = subtotal * (1 + Number(details.taxRate ?? '18') / 100);
+		await expect(drawer.getByText(`₹${total.toFixed(2)}`, { exact: true })).toBeVisible();
+		await expect(drawer.getByText(new RegExp(`^${details.paymentMethod ?? 'COD'}$`, 'i'))).toBeVisible();
 	}
 
 	async searchByAwb(awb: string) {

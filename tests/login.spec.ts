@@ -37,4 +37,34 @@ test.describe('Shipmaxx login flow', () => {
     await expect(page.getByText("User doesn't exist", { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(loginPage.getOtpButton).toBeDisabled();
   });
+
+  test('wrong OTP shows an error and does not sign in', async ({ page }) => {
+    const loginPage = new LoginPage(page);
+
+    await loginPage.goto();
+    await loginPage.loginWithPhoneOrEmail();
+    await loginPage.enterOTP(TEST_CREDENTIALS.invalidOtp);
+
+    await loginPage.expectInvalidOtpError();
+  });
+
+  test('user can log out', async ({ page }) => {
+    const loginPage = new LoginPage(page);
+
+    await loginPage.goto();
+    await loginPage.loginWithPhoneOrEmail();
+    await loginPage.enterOTP();
+    await expect(page.getByRole('heading', { name: 'Welcome back, Amarjit!' })).toBeVisible({ timeout: 30000 });
+
+    await loginPage.logout();
+    await loginPage.expectLoginPage();
+  });
+
+  test('opening a page while logged out redirects to login', async ({ page }) => {
+    const loginPage = new LoginPage(page);
+
+    await page.goto('/manage-orders', { waitUntil: 'domcontentloaded' });
+
+    await loginPage.expectLoginPage();
+  });
 });

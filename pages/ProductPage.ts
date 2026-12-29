@@ -98,6 +98,18 @@ export class ProductPage {
 		await expect(this.productDialog).toBeHidden({ timeout: 30000 });
 	}
 
+	async openCreateProductDialog() {
+		await this.createProductButton.click();
+		await expect(this.productDialog).toBeVisible({ timeout: 15000 });
+	}
+
+	async expectFormErrors(messages: string[]) {
+		for (const message of messages) {
+			await expect(this.productDialog.getByText(message, { exact: true })).toBeVisible({ timeout: 15000 });
+		}
+		await expect(this.nextButton).toBeDisabled();
+	}
+
 	async ensureProduct(details: ProductDetails) {
 		const existingProduct = this.page.getByText(`SKU: ${details.sku}`, { exact: true }).first();
 

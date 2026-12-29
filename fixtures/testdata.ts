@@ -1,6 +1,7 @@
 export const TEST_CREDENTIALS = {
   phoneNumber: '9879879879',
   otp: '963963',
+  invalidOtp: '111111',
   email: 'amarjit@example.com',
   password: 'Password@123',
   invalidEmail: 'invalidUser@test.com',
@@ -19,6 +20,31 @@ export const PRODUCT_DATA = {
   length: '20',
   breadth: '15',
   height: '10',
+};
+
+export const RETURN_DATA = {
+  customerMobile: '9876543210',
+  customerName: 'Playwright Return Customer',
+  address: '123 Test Street',
+  pincode: '110001',
+  productName: 'Playwright Return Product',
+  unitPrice: '499',
+  deadWeight: '0.5',
+  length: '10',
+  breadth: '10',
+  height: '10',
+  channel: 'Test11 - Test11',
+  reason: 'Damaged Product',
+};
+
+export const RATE_DATA = {
+  pickupPincode: '110001',
+  deliveryPincode: '400001',
+  weight: '0.5',
+  length: '10',
+  breadth: '10',
+  height: '10',
+  shipmentValue: '500',
 };
 
 export const ORDER_DATA = {
