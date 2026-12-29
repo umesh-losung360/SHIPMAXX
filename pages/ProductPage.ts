@@ -67,7 +67,12 @@ export class ProductPage {
 		if (!/\/products(?:\/|$|\?)/i.test(this.page.url())) {
 			await this.page.goto('/products', { waitUntil: 'domcontentloaded' });
 		}
-		await expect(this.productsHeading).toBeVisible({ timeout: 30000 });
+
+		// Use a web-first assertion: polling isVisible() never runs the popup handler, and an open popup hides the page.
+		await expect(
+			this.productsHeading.or(this.createProductButton).first(),
+			'Expected the Products page to load. Check that the account can access Products.',
+		).toBeVisible({ timeout: 30000 });
 	}
 
 	async createProduct(details: ProductDetails) {
@@ -96,7 +101,7 @@ export class ProductPage {
 	async ensureProduct(details: ProductDetails) {
 		const existingProduct = this.page.getByText(`SKU: ${details.sku}`, { exact: true }).first();
 
-		if (await expect(existingProduct).toBeVisible({ timeout: 5000 }).then(() => true).catch(() => false)) {
+		if (await expect(existingProduct).toBeVisible({ timeout: 15000 }).then(() => true).catch(() => false)) {
 			return;
 		}
 

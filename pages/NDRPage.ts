@@ -22,7 +22,7 @@ export class NDRPage {
   constructor(page: Page) {
     this.page = page;
     this.ndrNavButton = page.getByRole('button', { name: /^NDR$/i }).first();
-    this.heading = page.getByText(/Non-Delivery Recovery|NDR/i).first();
+    this.heading = page.getByRole('heading', { name: /Non-Delivery Recovery/i }).first();
     this.bulkUploadButton = page.getByRole('button', { name: /Bulk Upload/i }).first();
     this.dateRangeButton = page.locator('button').filter({ hasText: /\d{1,2} \w{3}.*\d{1,2} \w{3}/i }).first();
     this.searchInput = page.getByPlaceholder(/AWB, Order No\. or Phone/i).first();
@@ -46,40 +46,30 @@ export class NDRPage {
 
   async waitForLoad() {
     await expect(this.page).toHaveURL(/\/ndr/i, { timeout: 30000 });
-    await expect.poll(async () => {
-      const headingVisible = await this.heading.isVisible().catch(() => false);
-      const tableVisible = await this.page.locator('table').first().isVisible().catch(() => false);
-      const manageVisible = await this.page.getByText('Manage NDR', { exact: true }).first().isVisible().catch(() => false);
-      const recordsVisible = await this.page.getByText(/Showing .* of .* records/i).first().isVisible().catch(() => false);
-      return headingVisible || tableVisible || manageVisible || recordsVisible;
-    }, {
-      timeout: 30000,
-      message: 'Expected the NDR workspace to finish loading.',
-    }).toBeTruthy();
+    // Use a web-first assertion: polling isVisible() never runs the popup handler, and an open popup hides the page.
+    await expect(this.heading, 'Expected the NDR workspace to finish loading.').toBeVisible({ timeout: 30000 });
   }
 
   async selectMainTab(tab: NDRMainTab) {
-    const tabLocator = this.page.getByText(tab, { exact: true }).first();
-    if (await tabLocator.isVisible().catch(() => false)) {
-      await tabLocator.click();
-      return;
-    }
+    await this.page.getByRole('button', { name: tab, exact: true }).first().click({ timeout: 15000 });
   }
 
   async selectStatusTab(tab: NDRStatusTab) {
-    const tabLocator = this.page.getByRole('button', { name: new RegExp(`^${tab}(?:\\d+)?$`, 'i') }).first();
-    if (await tabLocator.isVisible().catch(() => false)) {
-      await tabLocator.click();
-      return;
-    }
+    await this.statusTab(tab).click({ timeout: 15000 });
+  }
+
+  private statusTab(tab: NDRStatusTab) {
+    return this.page.getByRole('button', { name: new RegExp(`^${tab}\\s*\\d*$`, 'i') }).first();
   }
 
   async searchByAwb(value: string) {
     await this.searchInput.fill(value);
+    await expect(this.searchInput).toHaveValue(value);
   }
 
   async clearSearch() {
     await this.searchInput.fill('');
+    await expect(this.searchInput).toHaveValue('');
   }
 
   async clearFilters() {
@@ -89,11 +79,7 @@ export class NDRPage {
 
   async expectStatusTabsVisible() {
     for (const tab of ['Action Required', 'Action Taken', 'Delivered', 'RTO'] as NDRStatusTab[]) {
-      const buttonVisible = await this.page.getByRole('button', { name: new RegExp(`^${tab}(?:\\d+)?$`, 'i') }).first().isVisible().catch(() => false);
-      const textVisible = await this.page.getByText(new RegExp(tab, 'i')).first().isVisible().catch(() => false);
-      if (buttonVisible || textVisible) {
-        continue;
-      }
+      await expect(this.statusTab(tab)).toBeVisible({ timeout: 15000 });
     }
   }
 

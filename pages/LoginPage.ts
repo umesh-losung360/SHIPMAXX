@@ -40,7 +40,7 @@ export class LoginPage {
   }
 
   async loginWithPhoneOrEmail() {
-    await this.phoneOrEmailInput.waitFor({ state: 'visible', timeout: 15000 });
+    await this.phoneOrEmailInput.waitFor({ state: 'visible', timeout: 45000 });
     await this.phoneOrEmailInput.fill(TEST_CREDENTIALS.phoneNumber);
     await expect(this.phoneOrEmailInput).toHaveValue(TEST_CREDENTIALS.phoneNumber);
     await expect(this.getOtpButton).toBeEnabled({ timeout: 5000 });
@@ -151,17 +151,14 @@ export class LoginPage {
       await expect(this.otpInput).toHaveValue(otp);
     }
 
-    if (!(await this.otpSubmitButton.isVisible({ timeout: 5000 }).catch(() => false))) {
-      await this.otpInput.press('Enter');
-      return;
+    try {
+      await this.otpSubmitButton.click({ timeout: 10000 });
+    } catch (error) {
+      // The form can submit itself once the last digit is entered; only fail if it is still waiting for the OTP.
+      if (await this.otpInput.isVisible()) {
+        throw error;
+      }
     }
-
-    if (await this.otpSubmitButton.isDisabled().catch(() => true)) {
-      await this.otpInput.press('Enter');
-      return;
-    }
-
-    await this.otpSubmitButton.click();
   }
 
   async expectTermsVisible() {

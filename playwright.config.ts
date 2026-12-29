@@ -21,7 +21,7 @@ if (!Number.isFinite(slowMo) || slowMo < 0) {
 export default defineConfig({
   testDir: './tests',
   outputDir: './Screenshots',
-  timeout: slowMo > 0 ? 120_000 : 30_000,
+  timeout: slowMo > 0 ? 240_000 : 120_000,
   /* Keep the login, product, and shipment flow in one worker. */
   fullyParallel: false,
   /* Fail the build on CI if you accidentally left test.only in the source code. */

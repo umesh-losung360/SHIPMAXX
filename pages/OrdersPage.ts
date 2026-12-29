@@ -32,6 +32,7 @@ export class OrdersPage {
 	readonly fullNameInputs: Locator;
 	readonly addressInputs: Locator;
 	readonly pincodeInputs: Locator;
+	readonly cityInputs: Locator;
 	readonly emailInputs: Locator;
 	readonly billingSameAsDeliveryCheckbox: Locator;
 	readonly paymentMethod: Locator;
@@ -59,6 +60,7 @@ export class OrdersPage {
 		this.fullNameInputs = page.getByRole('textbox', { name: 'Full Name' });
 		this.addressInputs = page.getByRole('textbox', { name: 'Complete Address' });
 		this.pincodeInputs = page.getByRole('textbox', { name: 'Pincode' });
+		this.cityInputs = page.getByRole('textbox', { name: 'City' });
 		this.emailInputs = page.getByRole('textbox', { name: 'Email address' });
 		this.billingSameAsDeliveryCheckbox = page.getByRole('checkbox', { name: /Billing address same as delivery/i });
 		this.paymentMethod = page.getByText(/^Prepaid$/i).first();
@@ -93,6 +95,8 @@ export class OrdersPage {
 		await this.fullNameInputs.first().fill(details.customerName);
 		await this.addressInputs.first().fill(details.address);
 		await this.pincodeInputs.first().fill(details.pincode);
+		// City is looked up from the pincode; submitting before it arrives fails validation.
+		await expect(this.cityInputs.first()).not.toHaveValue('', { timeout: 15000 });
 		if (details.email) {
 			await this.emailInputs.first().fill(details.email);
 		}
@@ -113,6 +117,12 @@ export class OrdersPage {
 		await this.orderNumberInput.fill(details.orderNumber);
 
 		await this.createOrderButton.click();
+
+		// The "Order Preview Page" panel is always on the form, so leaving the form is what proves the order was saved.
+		await expect(this.page, `Expected order ${details.orderNumber} to be submitted.`)
+			.not.toHaveURL(/\/orders\/create/i, { timeout: 30000 });
+		await this.open();
+
 		const orderNumberText = this.page.getByText(details.orderNumber, { exact: true }).first();
 		await expect(orderNumberText, `Expected created order ${details.orderNumber} to appear in the orders list.`)
 			.toBeVisible({ timeout: 30000 });
@@ -123,7 +133,8 @@ export class OrdersPage {
 	}
 
 	async selectPaymentMethod(paymentMethod: 'COD' | 'Prepaid') {
-		const paymentOption = this.page.getByText(paymentMethod, { exact: true }).last();
+		// Scoped to the form section because the order preview panel also shows the payment method.
+		const paymentOption = this.page.locator('#paymentMethod').getByText(paymentMethod, { exact: true });
 
 		await paymentOption.waitFor({ state: 'visible', timeout: 15000 });
 		await paymentOption.click();
@@ -142,18 +153,21 @@ export class OrdersPage {
 
 		await expect(this.page.getByRole('heading', { name: /^Order Details$/i })).toBeVisible({ timeout: 15000 });
 
-		await this.page.locator('.flex.flex-col.items-center.justify-center.py-12')
-			.waitFor({ state: 'hidden', timeout: 30000 });
-
 		const drawer = this.page.locator('.fixed.right-0').first();
 		const courierShipButtons = drawer.getByRole('button', { name: /^SHIP\s*(>>)?$/i });
-		await expect(courierShipButtons.first()).toBeVisible({ timeout: 15000 });
+		// "Recommended" is empty until the account sets a custom courier priority; "Cheapest" lists every courier.
+		const noPriorityMessage = drawer.getByText(/Custom Priority is not configured/i);
+		await expect(courierShipButtons.first().or(noPriorityMessage).first()).toBeVisible({ timeout: 30000 });
+		if (await noPriorityMessage.isVisible()) {
+			await drawer.getByRole('radio', { name: 'Cheapest' }).click();
+		}
+		await expect(courierShipButtons.first()).toBeVisible({ timeout: 30000 });
 		const courierCount = await courierShipButtons.count();
 		const failedCouriers: string[] = [];
 
 		for (let index = 0; index < courierCount; index++) {
 			const shipButton = courierShipButtons.nth(index);
-			const courierOption = shipButton.locator('xpath=ancestor::div[.//button[normalize-space(.)="SHIP"]][1]');
+			const courierOption = shipButton.locator('xpath=ancestor::div[.//button[starts-with(normalize-space(.), "SHIP")]][1]');
 			const courierName = (await courierOption.innerText()).replace(/\s+/g, ' ').trim();
 
 			await shipButton.scrollIntoViewIfNeeded();
@@ -161,11 +175,29 @@ export class OrdersPage {
 
 			let attemptResult: 'shipped' | 'failed' | 'pending' = 'pending';
 			let errorMessage = '';
-			for (let poll = 0; poll < 30; poll++) {
-				const rowText = await orderCard.isVisible()
-					? await orderCard.innerText({ timeout: 1000 })
+			let pollsWithoutOrder = 0;
+			for (let poll = 0; poll < 60; poll++) {
+				const successToast = this.page
+					.locator('[data-sonner-toast]')
+					.filter({ hasText: /waybill generation successful|created successfully|AWB:\s*\w+/i })
+					.first();
+				if (await successToast.isVisible().catch(() => false)) {
+					attemptResult = 'shipped';
+					break;
+				}
+
+				// A shipped order leaves the New tab. Require a few polls in a row so a list refresh is not mistaken for it;
+				// cancelShipment() then confirms the order is in the Packed tab.
+				pollsWithoutOrder = await orderNumberText.count() === 0 ? pollsWithoutOrder + 1 : 0;
+				if (pollsWithoutOrder >= 6) {
+					attemptResult = 'shipped';
+					break;
+				}
+
+				const rowText = pollsWithoutOrder === 0
+					? await orderCard.innerText({ timeout: 1000 }).catch(() => '')
 					: '';
-				const hasShipmentStatus = /Order Status\s+(?:Packed|Manifested|Dispatch(?:ed)?|Shipped|In Transit)\b/i.test(rowText);
+				const hasShipmentStatus = /Order Status\s+(?:Packed|Ready to Ship|Manifested|Dispatch(?:ed)?|Shipped|In Transit)\b/i.test(rowText);
 				const hasAwb = /Tracking \(AWB\)\s+(?!NA\b)[A-Z0-9-]+/i.test(rowText);
 
 				if (hasShipmentStatus || hasAwb) {
@@ -182,8 +214,10 @@ export class OrdersPage {
 					errorMessage = (await errorToast.innerText()).replace(/\s+/g, ' ').trim();
 					const closeToast = errorToast.getByRole('button', { name: /close/i });
 					if (await closeToast.isVisible().catch(() => false)) {
-						await closeToast.click();
+						await closeToast.click().catch(() => undefined);
 					}
+					// Otherwise the next courier would be blamed for this courier's error.
+					await expect(errorToast).toBeHidden({ timeout: 15000 });
 					break;
 				}
 
@@ -212,11 +246,8 @@ export class OrdersPage {
 	}
 
 	async cancelShipment(orderNumber: string) {
-		const drawer = this.page.locator('.fixed.right-0').first();
-		if (await drawer.isVisible()) {
-			await drawer.getByRole('button').first().click();
-			await expect(drawer).toBeHidden({ timeout: 10000 });
-		}
+		// Reload the list to close the courier drawer and pick up the new status.
+		await this.open();
 
 		const packedTab = this.page.getByRole('tab', { name: /^Packed(?:\s+\d+)?$/i });
 		await packedTab.click();
@@ -225,10 +256,9 @@ export class OrdersPage {
 		await expect(orderNumberText, `Expected shipped order ${orderNumber} in the Packed tab.`)
 			.toBeVisible({ timeout: 30000 });
 
-		const orderRow = orderNumberText.locator('xpath=ancestor::*[.//button[normalize-space(.)="View Order"]][1]');
-		await orderRow.waitFor({ state: 'visible', timeout: 15000 });
-
-		const orderActionsButton = orderNumberText.locator('xpath=..').getByRole('button');
+		// Rows in the Packed tab have an "Order actions" menu instead of a "View Order" button.
+		const orderRow = orderNumberText.locator('xpath=ancestor::*[.//button[@aria-label="Order actions"]][1]');
+		const orderActionsButton = orderRow.locator('button[aria-label="Order actions"]');
 		await orderActionsButton.click();
 
 		const viewOrderMenuItem = this.page.getByRole('menuitem', { name: /View Order/i });
@@ -240,16 +270,16 @@ export class OrdersPage {
 		await cancelShipmentButton.scrollIntoViewIfNeeded();
 		await cancelShipmentButton.click();
 
-		const confirmation = this.page.getByRole('dialog');
-		if (await confirmation.isVisible()) {
-			const confirmCancellation = confirmation.getByRole('button', {
-				name: /^(Confirm|Yes|Cancel Shipment)$/i,
-			});
-			await confirmCancellation.click();
-		}
+		const confirmation = this.page.getByRole('alertdialog', { name: /Cancel Shipment/i });
+		await confirmation.getByRole('button', { name: /^Yes, Cancel Shipment$/i }).click({ timeout: 15000 });
+		await expect(confirmation).toBeHidden({ timeout: 30000 });
 
-		await expect(this.page.getByText(/shipment cancelled|shipment canceled/i).first())
-			.toBeVisible({ timeout: 30000 });
+		// Other cancelled orders show the same text, so confirm the status on this order's own row.
+		await this.open();
+		const cancelledRow = this.page.getByText(orderNumber, { exact: true }).first()
+			.locator('xpath=ancestor::*[.//button[normalize-space(.)="View Order"]][1]');
+		await expect(cancelledRow, `Expected order ${orderNumber} to be marked as cancelled.`)
+			.toContainText(/shipment cancell?ed/i, { timeout: 30000 });
 	}
 
 	async waitForLoad() {

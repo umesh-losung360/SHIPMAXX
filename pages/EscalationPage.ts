@@ -11,21 +11,16 @@ export class EscalationPage {
 
   constructor(page: Page) {
     this.page = page;
-    this.escalationsButton = page.getByRole('button', { name: /^(Escalations|Overview|Pickup|Delivery)$/i }).first();
-    this.pickupDelayButton = page.getByRole('button', { name: /^Pickup$/i }).first();
-    this.deliveryDelayButton = page.getByRole('button', { name: /^Delivery$/i }).first();
+    this.escalationsButton = page.getByRole('button', { name: /^Escalations$/i }).first();
+    this.pickupDelayButton = page.getByRole('button', { name: /^Pickup Delay$/i }).first();
+    this.deliveryDelayButton = page.getByRole('button', { name: /^Delivery Delay$/i }).first();
     this.mainContent = page.locator('main').first();
   }
 
   async expand() {
-    const pickupVisible = await this.pickupDelayButton.isVisible().catch(() => false);
-    const deliveryVisible = await this.deliveryDelayButton.isVisible().catch(() => false);
-
-    if (!pickupVisible || !deliveryVisible) {
-      const overview = this.page.getByRole('button', { name: /^Overview$/i }).first();
-      if (await overview.isVisible().catch(() => false)) {
-        await overview.click();
-      }
+    await expect(this.escalationsButton).toBeVisible({ timeout: 30000 });
+    if (!(await this.pickupDelayButton.isVisible())) {
+      await this.escalationsButton.click();
     }
 
     await expect(this.pickupDelayButton).toBeVisible({ timeout: 15000 });
@@ -37,7 +32,7 @@ export class EscalationPage {
     const normalizedType = type.toLowerCase().includes('pickup') ? 'Pickup' : 'Delivery';
     const pageButton = normalizedType === 'Pickup' ? this.pickupDelayButton : this.deliveryDelayButton;
     await pageButton.click();
-    await expect(pageButton).toBeVisible({ timeout: 15000 });
+    await this.expectPageLoaded(type);
   }
 
   async expectNavigationVisible() {
@@ -48,7 +43,8 @@ export class EscalationPage {
 
   async expectPageLoaded(type: EscalationType) {
     const normalizedType = type.toLowerCase().includes('pickup') ? 'Pickup' : 'Delivery';
-    const target = normalizedType === 'Pickup' ? this.pickupDelayButton : this.deliveryDelayButton;
-    await expect(target).toBeVisible({ timeout: 15000 });
+    await expect(this.page).toHaveURL(new RegExp(`/escalations/${normalizedType}`, 'i'), { timeout: 15000 });
+    await expect(this.mainContent.getByRole('heading', { name: new RegExp(`${normalizedType} Delay`, 'i') }))
+      .toBeVisible({ timeout: 15000 });
   }
 }
